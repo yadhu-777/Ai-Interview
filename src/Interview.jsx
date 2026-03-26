@@ -1,6 +1,7 @@
 import { useContext, useRef, useState } from "react";
 import Mycontext from "../Context";
 import Form2 from "./From2";
+  import { ToastContainer, toast } from 'react-toastify';
 export default function Interview() {
   const [text, setText] = useState("");
   const [showTooltip, setShowTooltip] = useState(false);
@@ -20,13 +21,19 @@ const tooltipTimerRef = useRef(null);
   const recognitionRef = useRef(null);
   const silenceTimerRef = useRef(null);
 
-  const startListening = () => {
-      setShowTooltip(false); 
+   const startListening = () => {
+    if (!domainText) {
+      toast("Domain Not Selected", {
+        position: "top-center",
+        autoClose: 3000,
+        theme: "dark",
+      });
+      return;
+    }
 
-  clearTimeout(tooltipTimerRef.current);
-   
-    setShowStart(true); 
     if (isSpeaking) return;
+
+    setShowStart(true);
 
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -41,111 +48,55 @@ const tooltipTimerRef = useRef(null);
     recognition.continuous = true;
     recognition.interimResults = true;
 
-    recognition.onstart = () => {
-      setListening(true);
-    };
+    recognition.onstart = () => setListening(true);
 
     recognition.onresult = (event) => {
       let transcript = "";
-      let isFinal = false;
 
       for (let i = event.resultIndex; i < event.results.length; i++) {
         transcript += event.results[i][0].transcript;
 
+        // 🔥 SEND IMMEDIATELY WHEN FINAL
         if (event.results[i].isFinal) {
-          isFinal = true;
+          sendAnswer(transcript);
         }
       }
 
       setText(transcript);
-
- 
-      if (isFinal) {
-        resetSilenceTimer(transcript);
-      }
     };
 
-    recognition.onend = () => {
-      setListening(false);
-    };
+    recognition.onend = () => setListening(false);
 
     recognition.start();
     recognitionRef.current = recognition;
-
-    resetSilenceTimer("");
   };
 
-  const resetSilenceTimer = (finalText) => {
-    setConvo((prev) => {
-      const updated = [...prev];
-      updated[updated.length - 1].user = finalText;
-      return updated;
-    });
-    clearTimeout(silenceTimerRef.current);
-
-    silenceTimerRef.current = setTimeout(() => {
-      console.log("User silent → auto stop");
-      autoStop(finalText);
-    }, 4000);
-  };
-
-  // 🛑 Auto stop
-  const autoStop = (finalText) => {
-    recognitionRef.current?.stop();
-    setListening(false);
-
-    clearTimeout(silenceTimerRef.current);
- setShowTooltip(true);
-   clearTimeout(tooltipTimerRef.current);
-  tooltipTimerRef.current = setTimeout(() => {
-    setShowTooltip(false);
-  }, 3000);
-    if (finalText.trim()) {
-      sendAnswer(finalText);
-    } else {
-      console.log("No answer given");
-    }
-  };
-
-  // 📤 Send to backend + play audio
   const sendAnswer = async (answer) => {
     try {
-      console.log("Sending:", answer);
-
-      // stop mic while AI speaks
       recognitionRef.current?.stop();
       setListening(false);
+
+      setConvo((prev) => [...prev, { user: answer }]);
 
       const res = await fetch("http://127.0.0.1:8000/ask", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ answer,domainText }),
+        body: JSON.stringify({ answer, domainText }),
       });
+
       const data = await res.json();
-      if (!data.audio) {
-  console.warn("No audio received:", data);
-  return; 
-}
-      setConvo((prev) =>
-        prev
-          ? [
-              ...prev,
-              {
-                ai: data.reply,
-              },
-            ]
-          : [
-              {
-                ai: data.reply,
-              },
-            ],
+
+      if (!data.audio) return;
+
+      setConvo((prev) => [...prev, { ai: data.reply }]);
+
+      // 🎧 Play audio
+      const audioBytes = Uint8Array.from(atob(data.audio), (c) =>
+        c.charCodeAt(0)
       );
 
-      const audioBytes = Uint8Array.from(atob(data.audio), (c) =>
-        c.charCodeAt(0),
-      );
       const blob = new Blob([audioBytes], { type: "audio/mpeg" });
       const url = URL.createObjectURL(blob);
 
@@ -154,16 +105,16 @@ const tooltipTimerRef = useRef(null);
       audio.onplay = () => setIsSpeaking(true);
 
       await audio.play();
+
       audio.onended = () => {
         setIsSpeaking(false);
-        setTimeout(() => {
-          startListening();
-        }, 2000);
+        startListening(); // ⚡ instant restart
       };
     } catch (err) {
       console.error(err);
     }
   };
+
   function ShowDomain(){
   setShowDomain(prev=>!prev);
   }

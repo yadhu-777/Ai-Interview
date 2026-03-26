@@ -6,6 +6,7 @@ function FileApp2() {
   const { loading, setLoading } = useContext(Mycontext);
   const [file, setFile] = useState(null);
 const[text,setText] = useState("");
+
 const handleUpload = async () => {
   if (!file) return alert("Select a file");
 
@@ -48,11 +49,17 @@ a.click();
   }
 };
   const handlePasteUpload = async () => {
+    if (!text || text.trim().length === 0) {
+  alert("Please paste your resume content");
+  setLoading(false);
+  return;
+}
   if (!text) return alert("Paste your resume");
 
   setLoading(true);
 
   try {
+    
     const res = await fetch("http://127.0.0.1:8000/pasteResume", {
       method: "POST",
       headers: {
